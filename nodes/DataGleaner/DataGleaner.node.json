@@ -1,0 +1,18 @@
+{
+	"node": "n8n-nodes-datagleaner.dataGleaner",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Data & Storage", "Marketing & Content", "Sales"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner?tab=readme-ov-file#credentials"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner?tab=readme-ov-file"
+			}
+		]
+	}
+}

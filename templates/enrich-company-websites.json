@@ -1,0 +1,152 @@
+{
+  "id": "dgEnrichSites01",
+  "name": "Enrich company websites with contact details",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Read Companies",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Pick your spreadsheet and tab. The sheet needs a column named website."
+    },
+    {
+      "parameters": {
+        "operation": "getContactDetails",
+        "websites": "={{ $json.website }}",
+        "contactOptions": {
+          "maxPagesPerSite": 8
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Get Contact Details",
+      "type": "n8n-nodes-datagleaner.dataGleaner",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "dataGleanerApi": {
+          "id": "",
+          "name": "Data Gleaner (Apify) API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website": "={{ $('Read Companies').item.json.website }}",
+            "emails": "={{ ($json.emailList || []).join(', ') }}",
+            "phones": "={{ ($json.phoneList || []).join(', ') }}",
+            "linkedin": "={{ ($json.linkedin || []).join(', ') }}",
+            "twitter": "={{ ($json.twitter || []).join(', ') }}",
+            "facebook": "={{ ($json.facebook || []).join(', ') }}",
+            "instagram": "={{ ($json.instagram || []).join(', ') }}"
+          },
+          "matchingColumns": [
+            "website"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Write Contact Details",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        720,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Point this at the same sheet (or another tab). Rows are matched on the website column, so reruns update instead of duplicating. Add columns named emails, phones, linkedin, twitter, facebook, instagram."
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Companies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Companies": {
+      "main": [
+        [
+          {
+            "node": "Get Contact Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Contact Details": {
+      "main": [
+        [
+          {
+            "node": "Write Contact Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
