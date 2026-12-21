@@ -32,77 +32,59 @@ export const ACTOR_OPERATIONS: Record<string, ActorOperation> = {
 		requireOneOf: ['websites'],
 		requireMessage: 'Enter at least one website',
 	},
-	searchHotels: {
-		actor: 'google-hotels-scraper',
-		fields: ['locations', 'hotelUrls', 'checkIn', 'checkOut', 'maxHotelsPerLocation'],
-		optionsName: 'hotelOptions',
-		lists: ['locations', 'hotelUrls'],
-		dates: ['checkIn', 'checkOut'],
-		requireOneOf: ['locations', 'hotelUrls'],
-		requireMessage: 'Enter at least one location or hotel URL',
-	},
-	getWeiboPosts: {
-		actor: 'weibo-scraper',
-		fields: ['searchQueries', 'userIds', 'maxItemsPerQuery'],
-		optionsName: 'weiboOptions',
-		lists: ['searchQueries', 'userIds'],
+	findCompanyWebsite: {
+		actor: 'company-domain-finder',
+		fields: ['companies', 'country'],
+		optionsName: 'companyOptions',
+		lists: [],
+		// Names may contain commas ("Bosch, Germany"), so split on new lines only.
+		lineLists: ['companies'],
 		dates: [],
-		requireOneOf: ['searchQueries', 'userIds'],
-		requireMessage: 'Enter at least one search keyword or user',
+		requireOneOf: ['companies'],
+		requireMessage: 'Enter at least one company name, e.g. Stripe or Bosch, Germany',
 	},
-	getBilibiliVideos: {
-		actor: 'bilibili-scraper',
-		fields: ['searchKeywords', 'videoUrls', 'trendingCategory', 'maxItems'],
-		optionsName: 'bilibiliOptions',
-		lists: ['searchKeywords', 'videoUrls'],
+	findTeamMembers: {
+		actor: 'team-page-contacts',
+		fields: ['domains', 'maxPeoplePerDomain'],
+		optionsName: 'teamOptions',
+		lists: ['domains'],
+		lineLists: ['companyNames'],
 		dates: [],
-		requireOneOf: ['searchKeywords', 'videoUrls', 'trendingCategory'],
-		requireMessage: 'Enter a search keyword or video URL, or turn on Trending Videos',
+		requireOneOf: ['domains', 'companyNames'],
+		requireMessage: 'Enter at least one company website, or add company names under Options',
 	},
-	getSitemapUrls: {
-		actor: 'sitemap-extractor',
-		fields: ['websites', 'maxUrlsPerSite'],
-		optionsName: 'sitemapOptions',
-		lists: ['websites'],
-		lineLists: ['includeUrlPatterns', 'excludeUrlPatterns'],
-		dates: [],
-		requireOneOf: ['websites'],
-		requireMessage: 'Enter at least one website',
-	},
+};
+
+/**
+ * Operations removed from the node. A saved workflow may still hold one of these values, so the
+ * node refuses it with this message instead of running anything.
+ */
+export const RETIRED_OPERATIONS: Record<string, string> = {
+	findLocalLeads:
+		'This operation was retired on 2026-11-27; use Find Company Website then Website Contact Details',
+	getSitemapUrls: 'This operation was retired on 2026-12-06 because its Actor is discontinued',
 };
 
 export const operationOptions: INodePropertyOptions[] = [
 	{
-		name: 'Get Bilibili Videos',
-		value: 'getBilibiliVideos',
-		action: 'Get Bilibili videos',
+		name: 'Find Company Website',
+		value: 'findCompanyWebsite',
+		action: 'Find the website of a company from its name',
 		description:
-			'Search Bilibili videos by keyword, fetch videos by URL or get trending lists, with optional comments and danmaku',
+			'Turn company names into their official website domains, with a confidence score and optional emails and phones',
+	},
+	{
+		name: 'Find Team Members',
+		value: 'findTeamMembers',
+		action: 'Find named team members from company websites',
+		description:
+			"Read a company's own team, about or leadership pages for named people with job titles and seniority",
 	},
 	{
 		name: 'Get Contact Details',
 		value: 'getContactDetails',
 		action: 'Get contact details from websites',
 		description: 'Find emails, phone numbers and social profiles on company websites',
-	},
-	{
-		name: 'Get Sitemap URLs',
-		value: 'getSitemapUrls',
-		action: 'Get all page URLs from sitemaps',
-		description:
-			"List every page URL in a website's sitemaps, with lastmod and optional HTTP status",
-	},
-	{
-		name: 'Get Weibo Posts',
-		value: 'getWeiboPosts',
-		action: 'Get Weibo posts',
-		description: 'Search Weibo posts by keyword or get the posts of Weibo users',
-	},
-	{
-		name: 'Search Hotels',
-		value: 'searchHotels',
-		action: 'Search Google Hotels prices',
-		description: 'Get Google Hotels listings, ratings and per-provider prices for your dates',
 	},
 ];
 
@@ -160,423 +142,197 @@ const contactDetails: INodeProperties[] = [
 				default: 10,
 				description: 'How many websites are crawled at the same time',
 			},
-		],
-	},
-];
-
-const hotels: INodeProperties[] = [
-	{
-		displayName: 'Locations',
-		name: 'locations',
-		type: 'string',
-		default: '',
-		placeholder: 'Tokyo, Paris 8e',
-		description:
-			'Places to search, e.g. Tokyo is searched as "hotels in Tokyo". Leave empty when you give hotel URLs instead. Separate several values with commas or new lines.',
-		displayOptions: show('searchHotels'),
-	},
-	{
-		displayName: 'Hotel URLs or Entity IDs',
-		name: 'hotelUrls',
-		type: 'string',
-		default: '',
-		placeholder: 'https://www.google.com/travel/hotels/entity/Ch...',
-		description:
-			'Detail mode: Google Hotels hotel page URLs or entity IDs from earlier results. Separate several values with commas or new lines.',
-		displayOptions: show('searchHotels'),
-	},
-	{
-		displayName: 'Check-In Date',
-		name: 'checkIn',
-		type: 'dateTime',
-		default: '',
-		description: 'Prices are specific to these dates. Defaults to 30 days from today.',
-		displayOptions: show('searchHotels'),
-	},
-	{
-		displayName: 'Check-Out Date',
-		name: 'checkOut',
-		type: 'dateTime',
-		default: '',
-		description: 'Must be after check-in. Defaults to check-in plus 2 nights.',
-		displayOptions: show('searchHotels'),
-	},
-	{
-		displayName: 'Max Hotels Per Location',
-		name: 'maxHotelsPerLocation',
-		type: 'number',
-		typeOptions: { minValue: 1, maxValue: 1000 },
-		default: 20,
-		description: 'Each hotel returned is billed, so this is also your cost cap per location',
-		displayOptions: show('searchHotels'),
-	},
-	{
-		displayName: 'Options',
-		name: 'hotelOptions',
-		type: 'collection',
-		placeholder: 'Add Option',
-		default: {},
-		displayOptions: show('searchHotels'),
-		options: [
 			{
-				displayName: 'Adults',
-				name: 'adults',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 8 },
-				default: 2,
-			},
-			{
-				displayName: 'Currency',
-				name: 'currency',
-				type: 'string',
-				default: 'USD',
-				description: 'ISO 4217 code for all prices, e.g. USD, EUR, JPY',
-			},
-			{
-				displayName: 'Fetch Full Details and Offers',
-				name: 'includeDetails',
+				displayName: 'Skip Social-Network URLs',
+				name: 'skipSocialUrls',
 				type: 'boolean',
 				default: true,
 				description:
-					'Whether to add the address, check-in times, website and per-provider price offers (one extra request per hotel)',
-			},
-			{
-				displayName: 'Hotel Class (Stars)',
-				name: 'hotelClass',
-				type: 'multiOptions',
-				default: [],
-				description: 'Keep only these star classes',
-				options: [
-					{ name: '1 Star', value: '1' },
-					{ name: '2 Stars', value: '2' },
-					{ name: '3 Stars', value: '3' },
-					{ name: '4 Stars', value: '4' },
-					{ name: '5 Stars', value: '5' },
-				],
-			},
-			{
-				displayName: 'Language',
-				name: 'language',
-				type: 'string',
-				default: 'en',
-				description: 'Interface language code (en, de, ja...)',
-			},
-			{
-				displayName: 'Market Country',
-				name: 'countryCode',
-				type: 'string',
-				default: 'us',
-				description: 'Two-letter Google market (us, gb, de...)',
-			},
-			{
-				displayName: 'Max Price Per Night',
-				name: 'maxPrice',
-				type: 'number',
-				typeOptions: { minValue: 0 },
-				default: 0,
-				description:
-					'In your currency. Keep only hotels whose lowest nightly price is at most this.',
-			},
-			{
-				displayName: 'Min Guest Rating',
-				name: 'minRating',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 5, numberPrecision: 1 },
-				default: 4,
-				description: 'Keep only hotels rated at least this (1-5)',
-			},
-			{
-				displayName: 'Min Price Per Night',
-				name: 'minPrice',
-				type: 'number',
-				typeOptions: { minValue: 0 },
-				default: 0,
-				description:
-					'In your currency. Keep only hotels whose lowest nightly price is at least this.',
+					'Whether to drop Facebook, Instagram, LinkedIn, X/Twitter, TikTok, YouTube and Linktree URLs from the list before the run. They are not company websites, and most block crawlers. Applies when the option is not added, too.',
 			},
 		],
 	},
 ];
 
-const weibo: INodeProperties[] = [
+const companyWebsite: INodeProperties[] = [
 	{
-		displayName: 'Search Keywords',
-		name: 'searchQueries',
+		displayName: 'Company Names',
+		name: 'companies',
 		type: 'string',
-		default: '',
-		placeholder: '咖啡, iPhone 17',
-		description:
-			'Keywords to search on Weibo, Chinese or English. Give keywords, users or both. Separate several values with commas or new lines.',
-		displayOptions: show('getWeiboPosts'),
-	},
-	{
-		displayName: 'Users',
-		name: 'userIds',
-		type: 'string',
-		default: '',
-		placeholder: '1669879400, https://weibo.com/u/1669879400',
-		description:
-			'Numeric Weibo user IDs or profile URLs. Returns their posts, newest first. Separate several values with commas or new lines.',
-		displayOptions: show('getWeiboPosts'),
-	},
-	{
-		displayName: 'Max Posts Per Keyword or User',
-		name: 'maxItemsPerQuery',
-		type: 'number',
-		typeOptions: { minValue: 1, maxValue: 1000 },
-		default: 100,
-		description: 'Each post returned is billed, so this is also your cost cap per keyword or user',
-		displayOptions: show('getWeiboPosts'),
-	},
-	{
-		displayName: 'Options',
-		name: 'weiboOptions',
-		type: 'collection',
-		placeholder: 'Add Option',
-		default: {},
-		displayOptions: show('getWeiboPosts'),
-		options: [
-			{
-				displayName: 'Add Full Author Profile',
-				name: 'includeUserProfile',
-				type: 'boolean',
-				default: false,
-				description:
-					'Whether to add following count, post count, gender, avatar and bio to each author (slower)',
-			},
-			{
-				displayName: 'Only Posts Since',
-				name: 'sinceDate',
-				type: 'string',
-				default: '',
-				placeholder: '2026-10-01',
-				description: 'Skip posts older than this date (YYYY-MM-DD or ISO 8601, Beijing time)',
-			},
-		],
-	},
-];
-
-const bilibili: INodeProperties[] = [
-	{
-		displayName: 'Search Keywords',
-		name: 'searchKeywords',
-		type: 'string',
-		default: '',
-		placeholder: 'python 教程',
-		description:
-			'Keywords to search for videos (Chinese works best). Separate several values with commas or new lines.',
-		displayOptions: show('getBilibiliVideos'),
-	},
-	{
-		displayName: 'Video URLs or IDs',
-		name: 'videoUrls',
-		type: 'string',
-		default: '',
-		placeholder: 'BV1xx411c7mD',
-		description:
-			'Bilibili video links, BV IDs or av IDs. Returns full details for each. Separate several values with commas or new lines.',
-		displayOptions: show('getBilibiliVideos'),
-	},
-	{
-		displayName: 'Trending Videos',
-		name: 'trendingCategory',
-		type: 'options',
-		default: 'none',
-		description: 'Also return what is trending now, no keyword needed',
-		displayOptions: show('getBilibiliVideos'),
-		options: [
-			{ name: 'Off', value: 'none' },
-			{ name: 'Top 100 Today', value: 'top100' },
-			{ name: 'Trending Now', value: 'popular' },
-		],
-	},
-	{
-		displayName: 'Max Videos Per Keyword or Trending List',
-		name: 'maxItems',
-		type: 'number',
-		typeOptions: { minValue: 1, maxValue: 1000 },
-		default: 30,
-		description: 'Each video returned is billed, so this is also your cost cap per keyword',
-		displayOptions: show('getBilibiliVideos'),
-	},
-	{
-		displayName: 'Options',
-		name: 'bilibiliOptions',
-		type: 'collection',
-		placeholder: 'Add Option',
-		default: {},
-		displayOptions: show('getBilibiliVideos'),
-		options: [
-			{
-				displayName: 'Bilibili SESSDATA Cookie',
-				name: 'sessionCookie',
-				type: 'string',
-				typeOptions: { password: true },
-				default: '',
-				description:
-					'Optional. Without login Bilibili serves only about 3 top comments per video. Use a throwaway account.',
-			},
-			{
-				displayName: 'Comment Order',
-				name: 'commentSort',
-				type: 'options',
-				default: 'hot',
-				options: [
-					{ name: 'Hottest First', value: 'hot' },
-					{ name: 'Newest First', value: 'newest' },
-				],
-			},
-			{
-				displayName: 'Fetch Full Details for Search Results',
-				name: 'enrichSearchResults',
-				type: 'boolean',
-				default: false,
-				description:
-					'Whether to fetch coins, shares, category and tags for each search result (2 extra requests per video)',
-			},
-			{
-				displayName: 'Include Comments',
-				name: 'includeComments',
-				type: 'boolean',
-				default: false,
-				description: 'Whether to also scrape comments for every video returned',
-			},
-			{
-				displayName: 'Include Danmaku',
-				name: 'includeDanmaku',
-				type: 'boolean',
-				default: false,
-				description: 'Whether to also scrape danmaku (bullet comments) for every video returned',
-			},
-			{
-				displayName: 'Include Replies',
-				name: 'includeReplies',
-				type: 'boolean',
-				default: false,
-				description: 'Whether to also scrape replies under each comment',
-			},
-			{
-				displayName: 'Max Comments Per Video',
-				name: 'maxCommentsPerVideo',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 5000 },
-				default: 20,
-			},
-			{
-				displayName: 'Max Danmaku Per Video',
-				name: 'maxDanmakuPerVideo',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 50000 },
-				default: 1000,
-			},
-			{
-				displayName: 'Max Replies Per Comment',
-				name: 'maxRepliesPerComment',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 500 },
-				default: 10,
-			},
-			{
-				displayName: 'Published After',
-				name: 'publishedAfter',
-				type: 'string',
-				default: '',
-				placeholder: '7 days',
-				description:
-					'Search results published on or after this: 2026-01-31, an ISO datetime, or an age such as 7 days',
-			},
-			{
-				displayName: 'Published Before',
-				name: 'publishedBefore',
-				type: 'string',
-				default: '',
-				description: 'Search results published on or before this (same formats as Published After)',
-			},
-			{
-				displayName: 'Search Order',
-				name: 'searchOrder',
-				type: 'options',
-				default: 'totalrank',
-				options: [
-					{ name: 'Most Comments', value: 'scores' },
-					{ name: 'Most Danmaku', value: 'dm' },
-					{ name: 'Most Favorites', value: 'stow' },
-					{ name: 'Most Views', value: 'click' },
-					{ name: 'Newest', value: 'pubdate' },
-					{ name: 'Relevance', value: 'totalrank' },
-				],
-			},
-			{
-				displayName: 'Video Length',
-				name: 'durationFilter',
-				type: 'options',
-				default: 'any',
-				options: [
-					{ name: '10 to 30 Minutes', value: '10to30' },
-					{ name: '30 to 60 Minutes', value: '30to60' },
-					{ name: 'Any Length', value: 'any' },
-					{ name: 'Over 60 Minutes', value: 'over60' },
-					{ name: 'Under 10 Minutes', value: 'under10' },
-				],
-			},
-		],
-	},
-];
-
-const sitemap: INodeProperties[] = [
-	{
-		displayName: 'Websites',
-		name: 'websites',
-		type: 'string',
+		typeOptions: { rows: 3 },
 		required: true,
 		default: '',
-		placeholder: 'https://aioseo.com, stripe.com',
+		placeholder: 'Stripe\nBosch, Germany',
 		description:
-			'Website URLs, bare domains or direct sitemap URLs. Separate several values with commas or new lines.',
-		displayOptions: show('getSitemapUrls'),
+			'One company per line. Add a location after a comma to tell same-named companies apart. Companies whose website is not found are free.',
+		displayOptions: show('findCompanyWebsite'),
 	},
 	{
-		displayName: 'Max URLs Per Site',
-		name: 'maxUrlsPerSite',
-		type: 'number',
-		typeOptions: { minValue: 1, maxValue: 1000000 },
-		default: 100,
-		description: 'Each URL returned is billed, so this is also your cost cap per site',
-		displayOptions: show('getSitemapUrls'),
+		displayName: 'Country',
+		name: 'country',
+		type: 'string',
+		default: '',
+		placeholder: 'DE',
+		description:
+			'Country name or ISO code applied to every name that has none of its own. Picks the right local site, e.g. bosch.de over bosch.com.',
+		displayOptions: show('findCompanyWebsite'),
 	},
 	{
 		displayName: 'Options',
-		name: 'sitemapOptions',
+		name: 'companyOptions',
 		type: 'collection',
 		placeholder: 'Add Option',
 		default: {},
-		displayOptions: show('getSitemapUrls'),
+		displayOptions: show('findCompanyWebsite'),
 		options: [
 			{
-				displayName: 'Check HTTP Status',
-				name: 'checkStatus',
+				displayName: 'Add Emails and Phones',
+				name: 'findContacts',
 				type: 'boolean',
 				default: false,
 				description:
-					'Whether to send one request per URL and add status, final URL and errors, to find 404s and redirects (slower)',
+					"Whether to also run Data Gleaner's Website Contact Details Scraper on your account for the websites found. It bills its own per-site price on top.",
 			},
 			{
-				displayName: 'Exclude URLs Matching',
-				name: 'excludeUrlPatterns',
+				displayName: 'City',
+				name: 'city',
 				type: 'string',
 				default: '',
-				placeholder: '\\.pdf$',
-				description:
-					'Regular expressions; a URL matching any of them is dropped. One pattern per line.',
+				placeholder: 'Austin',
+				description: 'City applied to every name that has none of its own. Helps with local businesses.',
 			},
 			{
-				displayName: 'Only Include URLs Matching',
-				name: 'includeUrlPatterns',
+				displayName: 'Companies in Parallel',
+				name: 'maxConcurrency',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 20 },
+				default: 10,
+				description: 'How many companies are looked up at the same time',
+			},
+			{
+				displayName: 'Industry Hint',
+				name: 'industry',
 				type: 'string',
 				default: '',
-				placeholder: '/blog/',
+				placeholder: 'coffee roaster',
+				description: 'A word or two about what the companies do, used to prefer the right match',
+			},
+			{
+				displayName: 'Max Sites for Contacts',
+				name: 'maxContactSites',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 500 },
+				default: 50,
+				description: 'Only used with Add Emails and Phones. At most this many websites are scanned.',
+			},
+			{
+				displayName: 'Minimum Confidence',
+				name: 'minConfidence',
+				type: 'number',
+				typeOptions: { minValue: 0, maxValue: 0.99, numberPrecision: 2 },
+				default: 0.5,
 				description:
-					'Regular expressions; a URL is kept only if it matches one. One pattern per line.',
+					'A website is returned (and billed) only at or above this confidence. 0.8 and above is high; lower it to 0.3 to see more guesses.',
+			},
+			{
+				displayName: 'Request Timeout (Seconds)',
+				name: 'requestTimeoutSecs',
+				type: 'number',
+				typeOptions: { minValue: 3, maxValue: 60 },
+				default: 15,
+				description: 'How long to wait for each page or API answer',
+			},
+		],
+	},
+];
+
+const teamMembers: INodeProperties[] = [
+	{
+		displayName: 'Company Websites',
+		name: 'domains',
+		type: 'string',
+		default: '',
+		placeholder: 'acme.com, https://www.example.com/team',
+		description:
+			'Company domains or team page URLs. Only the same domain is crawled. Separate several values with commas or new lines. Leave empty to use company names under Options instead.',
+		displayOptions: show('findTeamMembers'),
+	},
+	{
+		displayName: 'Max People Per Domain',
+		name: 'maxPeoplePerDomain',
+		type: 'number',
+		typeOptions: { minValue: 0, maxValue: 1000 },
+		default: 25,
+		description:
+			'Most senior first. Each person returned is billed, so this is also your cost cap per domain. 0 means no limit.',
+		displayOptions: show('findTeamMembers'),
+	},
+	{
+		displayName: 'Options',
+		name: 'teamOptions',
+		type: 'collection',
+		placeholder: 'Add Option',
+		default: {},
+		displayOptions: show('findTeamMembers'),
+		options: [
+			{
+				displayName: 'Company Names (Instead of Websites)',
+				name: 'companyNames',
+				type: 'string',
+				typeOptions: { rows: 3 },
+				default: '',
+				placeholder: 'Stripe\nBosch, Germany',
+				description:
+					'One company per line, when you do not have their websites. Runs Company Domain Finder on your account first, which bills its own price per website found. Add a location after a comma to tell same-named companies apart.',
+			},
+			{
+				displayName: 'Delay Between Requests (Seconds)',
+				name: 'delaySecs',
+				type: 'number',
+				typeOptions: { minValue: 0, maxValue: 30, numberPrecision: 1 },
+				default: 0.5,
+				description: 'Polite pause between two requests to the same website',
+			},
+			{
+				displayName: 'Domains in Parallel',
+				name: 'maxConcurrency',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 50 },
+				default: 10,
+				description: 'How many domains are crawled at the same time',
+			},
+			{
+				displayName: 'Max Pages Per Domain',
+				name: 'maxPagesPerDomain',
+				type: 'number',
+				typeOptions: { minValue: 1, maxValue: 10 },
+				default: 4,
+				description: 'Team, about, leadership and Impressum pages read per domain, after the home page',
+			},
+			{
+				displayName: 'Request Timeout (Seconds)',
+				name: 'requestTimeoutSecs',
+				type: 'number',
+				typeOptions: { minValue: 3, maxValue: 120 },
+				default: 20,
+				description: 'How long to wait for each page before retrying',
+			},
+			{
+				displayName: 'Seniority',
+				name: 'seniority',
+				type: 'multiOptions',
+				default: [],
+				description:
+					'Return only these levels. Leave empty for everyone. People filtered out are not billed.',
+				options: [
+					{ name: 'Board Member', value: 'board' },
+					{ name: 'C-Level, President, Managing Director', value: 'c-level' },
+					{ name: 'Director or Head Of', value: 'director' },
+					{ name: 'Founder or Owner', value: 'founder' },
+					{ name: 'Manager or Lead', value: 'manager' },
+					{ name: 'Other Staff', value: 'other' },
+					{ name: 'VP or Partner', value: 'vp' },
+				],
 			},
 		],
 	},
@@ -598,6 +354,15 @@ const runSettings: INodeProperties[] = [
 				default: '{}',
 				description:
 					'Any other Actor input fields, merged over the fields above, e.g. {"proxyConfiguration": {"useApifyProxy": true}}. See the Actor\'s input tab on Apify.',
+			},
+			{
+				displayName: 'Max Charge (USD)',
+				name: 'maxChargeUsd',
+				type: 'number',
+				typeOptions: { minValue: 0, numberPrecision: 4 },
+				default: 0,
+				description:
+					'Stop the run once it would charge more than this many US dollars (sent as maxTotalChargeUsd). 0 or empty keeps the Apify account default.',
 			},
 			{
 				displayName: 'Memory (MB)',
@@ -627,9 +392,7 @@ const runSettings: INodeProperties[] = [
 
 export const operationProperties: INodeProperties[] = [
 	...contactDetails,
-	...hotels,
-	...weibo,
-	...bilibili,
-	...sitemap,
+	...companyWebsite,
+	...teamMembers,
 	...runSettings,
 ];

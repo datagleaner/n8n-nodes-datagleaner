@@ -9,7 +9,7 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
-import { operationOptions, operationProperties } from './operations';
+import { RETIRED_OPERATIONS, operationOptions, operationProperties } from './operations';
 import { buildInput, buildRequest } from './request';
 
 export class DataGleaner implements INodeType {
@@ -24,7 +24,7 @@ export class DataGleaner implements INodeType {
 		version: 1,
 		subtitle: '={{$parameter["operation"]}}',
 		description:
-			'Scrape website contact details, Google Hotels prices, Weibo posts, Bilibili videos and sitemap URLs with Data Gleaner Apify Actors',
+			'Get website contact details, company websites and team members with Data Gleaner Apify Actors',
 		defaults: {
 			name: 'Data Gleaner',
 		},
@@ -57,6 +57,11 @@ export class DataGleaner implements INodeType {
 		for (let i = 0; i < items.length; i++) {
 			try {
 				const operation = this.getNodeParameter('operation', i) as string;
+				if (Object.prototype.hasOwnProperty.call(RETIRED_OPERATIONS, operation)) {
+					throw new NodeOperationError(this.getNode(), RETIRED_OPERATIONS[operation], {
+						itemIndex: i,
+					});
+				}
 				const settings = this.getNodeParameter('runSettings', i, {}) as IDataObject;
 
 				let extraInput: IDataObject = {};
@@ -91,6 +96,7 @@ export class DataGleaner implements INodeType {
 					input,
 					(settings.timeout as number) ?? 300,
 					(settings.memory as number) ?? 1024,
+					Number(settings.maxChargeUsd) || undefined,
 				);
 				const response = (await this.helpers.httpRequestWithAuthentication.call(
 					this,

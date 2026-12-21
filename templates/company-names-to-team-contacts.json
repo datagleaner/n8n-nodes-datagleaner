@@ -1,0 +1,122 @@
+{
+  "name": "Company names to websites to team contacts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c1000000-0000-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "documentId": { "__rl": true, "value": "", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "", "mode": "name" },
+        "options": {}
+      },
+      "id": "c1000000-0000-4000-8000-000000000002",
+      "name": "Read Companies",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [240, 0],
+      "notesInFlow": true,
+      "notes": "Pick your spreadsheet and tab. The sheet needs a column named company (add a location after a comma, e.g. Bosch, Germany)."
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Actor run for the whole sheet: join the company column into one list, one name per line.\nconst names = $input.all().map(i => String(i.json.company || '').trim()).filter(Boolean);\nreturn [{ json: { companies: [...new Set(names)].join('\\n') } }];"
+      },
+      "id": "c1000000-0000-4000-8000-000000000003",
+      "name": "Collect Company Names",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "operation": "findCompanyWebsite",
+        "companies": "={{ $json.companies }}",
+        "companyOptions": { "minConfidence": 0.8 },
+        "runSettings": { "maxChargeUsd": 1 }
+      },
+      "id": "c1000000-0000-4000-8000-000000000004",
+      "name": "Find Company Website",
+      "type": "n8n-nodes-datagleaner.dataGleaner",
+      "typeVersion": 1,
+      "position": [720, 0],
+      "credentials": {
+        "dataGleanerApi": { "id": "", "name": "Data Gleaner (Apify) API" }
+      },
+      "notesInFlow": true,
+      "notes": "Keep about 100 names per run (Apify's synchronous limit is 300 seconds). Rows below the confidence floor are not returned."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect the websites found into one list for the team-page run.\nconst sites = $input.all().map(i => String(i.json.website || i.json.domain || '').trim()).filter(Boolean);\nreturn [{ json: { domains: [...new Set(sites)].join('\\n') } }];"
+      },
+      "id": "c1000000-0000-4000-8000-000000000005",
+      "name": "Collect Websites",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 0],
+      "notesInFlow": true,
+      "notes": "Check the field name in your first run: the node reads website, then domain."
+    },
+    {
+      "parameters": {
+        "operation": "findTeamMembers",
+        "domains": "={{ $json.domains }}",
+        "maxPeoplePerDomain": 5,
+        "teamOptions": { "seniority": ["founder", "c-level"] },
+        "runSettings": { "maxChargeUsd": 1 }
+      },
+      "id": "c1000000-0000-4000-8000-000000000006",
+      "name": "Find Team Members",
+      "type": "n8n-nodes-datagleaner.dataGleaner",
+      "typeVersion": 1,
+      "position": [1200, 0],
+      "credentials": {
+        "dataGleanerApi": { "id": "", "name": "Data Gleaner (Apify) API" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company": "={{ $json.companyName || $json.domain }}",
+            "name": "={{ $json.personName }}",
+            "title": "={{ $json.jobTitle }}",
+            "seniority": "={{ $json.seniority }}",
+            "domain": "={{ $json.domain }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "c1000000-0000-4000-8000-000000000007",
+      "name": "Write Team Members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1440, 0],
+      "notesInFlow": true,
+      "notes": "Use a second tab with columns company, name, title, seniority, domain."
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Read Companies", "type": "main", "index": 0 }]] },
+    "Read Companies": { "main": [[{ "node": "Collect Company Names", "type": "main", "index": 0 }]] },
+    "Collect Company Names": { "main": [[{ "node": "Find Company Website", "type": "main", "index": 0 }]] },
+    "Find Company Website": { "main": [[{ "node": "Collect Websites", "type": "main", "index": 0 }]] },
+    "Collect Websites": { "main": [[{ "node": "Find Team Members", "type": "main", "index": 0 }]] },
+    "Find Team Members": { "main": [[{ "node": "Write Team Members", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}

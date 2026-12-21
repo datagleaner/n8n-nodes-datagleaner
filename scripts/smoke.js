@@ -29,31 +29,22 @@ const CASES = {
 		websites: 'https://www.appier.com',
 		contactOptions: { maxPagesPerSite: 2 },
 	},
-	searchHotels: {
-		locations: 'Tokyo',
-		hotelUrls: '',
-		checkIn: '2026-11-10T00:00:00',
-		checkOut: '2026-11-12T00:00:00',
-		maxHotelsPerLocation: 3,
-		hotelOptions: { includeDetails: false },
+	findLocalLeads: {
+		searches: 'dentist in Austin, TX',
+		maxPlacesPerSearch: 2,
+		includeWebsiteContacts: true,
+		includeDecisionMakers: false,
+		leadOptions: {},
 	},
-	getWeiboPosts: {
-		searchQueries: '咖啡',
-		userIds: '',
-		maxItemsPerQuery: 3,
-		weiboOptions: {},
+	findCompanyWebsite: {
+		companies: 'Stripe\nSpotify',
+		country: '',
+		companyOptions: {},
 	},
-	getBilibiliVideos: {
-		searchKeywords: 'python 教程',
-		videoUrls: '',
-		trendingCategory: 'none',
-		maxItems: 3,
-		bilibiliOptions: {},
-	},
-	getSitemapUrls: {
-		websites: 'https://aioseo.com',
-		maxUrlsPerSite: 3,
-		sitemapOptions: {},
+	findTeamMembers: {
+		domains: 'keencrest-guides.web.app/team.html',
+		maxPeoplePerDomain: 3,
+		teamOptions: {},
 	},
 };
 

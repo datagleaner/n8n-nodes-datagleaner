@@ -12,6 +12,28 @@ export function toList(value: unknown, linesOnly = false): string[] {
 	return parts.map((part) => part.trim()).filter((part) => part !== '');
 }
 
+const SOCIAL_HOSTS = [
+	'facebook.com',
+	'fb.com',
+	'fb.me',
+	'instagram.com',
+	'linkedin.com',
+	'x.com',
+	'twitter.com',
+	'tiktok.com',
+	'youtube.com',
+	'youtu.be',
+	'linktr.ee',
+];
+
+/** True when the URL's host is (a subdomain of) a social network or link-in-bio site. */
+export function isSocialUrl(url: string): boolean {
+	const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@?#]*@)?([^/:?#]+)/i.exec(url.trim());
+	if (!match) return false;
+	const host = match[1].toLowerCase();
+	return SOCIAL_HOSTS.some((social) => host === social || host.endsWith(`.${social}`));
+}
+
 /** n8n date or ISO string to YYYY-MM-DD; empty stays empty. */
 export function toDay(value: unknown): string {
 	const text = String(value ?? '').trim();
@@ -44,6 +66,8 @@ export function buildInput(
 	const raw: IDataObject = {};
 	for (const field of spec.fields) raw[field] = getParam(field) as IDataObject[string];
 	Object.assign(raw, (getParam(spec.optionsName) as IDataObject) ?? {});
+	const skipSocial = raw.skipSocialUrls !== false;
+	delete raw.skipSocialUrls;
 
 	const input: IDataObject = {};
 	for (const [key, value] of Object.entries(raw)) {
@@ -51,6 +75,9 @@ export function buildInput(
 		if (spec.lists.includes(key)) converted = toList(value);
 		else if (spec.lineLists?.includes(key)) converted = toList(value, true);
 		else if (spec.dates.includes(key)) converted = toDay(value);
+		if (operation === 'getContactDetails' && key === 'websites' && skipSocial) {
+			converted = (converted as string[]).filter((url) => !isSocialUrl(url));
+		}
 		if (!isEmpty(converted) || key === 'trendingCategory') {
 			input[key] = converted as IDataObject[string];
 		}
@@ -58,6 +85,11 @@ export function buildInput(
 	Object.assign(input, extraInput);
 
 	if (spec.requireOneOf.every((key) => isEmpty(input[key]))) {
+		if (operation === 'getContactDetails' && skipSocial && toList(raw.websites).length > 0) {
+			throw new Error(
+				'All websites are social-network URLs and were skipped. Turn off Skip Social-Network URLs to scan them anyway.',
+			);
+		}
 		throw new Error(spec.requireMessage);
 	}
 	return input;
@@ -69,12 +101,19 @@ export function buildRequest(
 	input: IDataObject,
 	timeoutSecs = 300,
 	memoryMb = 1024,
+	maxChargeUsd?: number,
 ): IHttpRequestOptions {
 	const actor = ACTOR_OPERATIONS[operation].actor;
 	return {
 		method: 'POST',
 		url: `${API_BASE}/acts/${ACTOR_OWNER}~${actor}/run-sync-get-dataset-items`,
-		qs: { timeout: timeoutSecs, memory: memoryMb, clean: true, format: 'json' },
+		qs: {
+			timeout: timeoutSecs,
+			memory: memoryMb,
+			clean: true,
+			format: 'json',
+			...(maxChargeUsd !== undefined && maxChargeUsd > 0 ? { maxTotalChargeUsd: maxChargeUsd } : {}),
+		},
 		headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
 		body: input,
 		json: true,
