@@ -82,6 +82,33 @@
     },
     {
       "parameters": {
+        "jsCode": "// A site without people comes back as one free row without a name: leave it out of the sheet.\nreturn $input.all().filter(i => i.json.personName);"
+      },
+      "id": "c1000000-0000-4000-8000-00000000f00d",
+      "name": "Keep People",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 0],
+      "notesInFlow": true,
+      "notes": "Check the field name in your first run: the node reads website, then domain."
+    },
+    {
+      "parameters": {
+        "jsCode": "// The free rows: each site that gave no person, with the reason.\nreturn $input.all().filter(i => !i.json.personName).map(i => ({ json: { site: i.json.domain || i.json.input, status: i.json.status, reason: i.json.failureReason } }));"
+      },
+      "id": "c1000000-0000-4000-8000-00000000f00e",
+      "name": "Sites Without People",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "notesInFlow": true,
+      "notes": "One item per site that gave no person, with the reason. Connect a sheet or a message here if you want to keep them.",
+      "position": [
+        1440,
+        220
+      ]
+    },
+    {
+      "parameters": {
         "operation": "append",
         "documentId": { "__rl": true, "value": "", "mode": "id" },
         "sheetName": { "__rl": true, "value": "", "mode": "name" },
@@ -103,7 +130,7 @@
       "name": "Write Team Members",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
-      "position": [1440, 0],
+      "position": [1680, 0],
       "notesInFlow": true,
       "notes": "Use a second tab with columns company, name, title, seniority, domain."
     }
@@ -114,7 +141,8 @@
     "Collect Company Names": { "main": [[{ "node": "Find Company Website", "type": "main", "index": 0 }]] },
     "Find Company Website": { "main": [[{ "node": "Collect Websites", "type": "main", "index": 0 }]] },
     "Collect Websites": { "main": [[{ "node": "Find Team Members", "type": "main", "index": 0 }]] },
-    "Find Team Members": { "main": [[{ "node": "Write Team Members", "type": "main", "index": 0 }]] }
+    "Find Team Members": { "main": [[{ "node": "Keep People", "type": "main", "index": 0 }, { "node": "Sites Without People", "type": "main", "index": 0 }]] },
+    "Keep People": { "main": [[{ "node": "Write Team Members", "type": "main", "index": 0 }]] }
   },
   "pinData": {},
   "settings": { "executionOrder": "v1" },
