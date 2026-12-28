@@ -4,7 +4,6 @@ import { ACTOR_OPERATIONS } from './operations';
 export const API_BASE = 'https://api.apify.com/v2';
 export const ACTOR_OWNER = 'datagleaner';
 
-/** Splits "a, b\nc" into ["a", "b", "c"] (new lines only when `linesOnly`). Arrays pass through, trimmed. */
 export function toList(value: unknown, linesOnly = false): string[] {
 	const parts = Array.isArray(value)
 		? value.map(String)
@@ -26,7 +25,6 @@ const SOCIAL_HOSTS = [
 	'linktr.ee',
 ];
 
-/** True when the URL's host is (a subdomain of) a social network or link-in-bio site. */
 export function isSocialUrl(url: string): boolean {
 	const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@?#]*@)?([^/:?#]+)/i.exec(url.trim());
 	if (!match) return false;
@@ -34,7 +32,6 @@ export function isSocialUrl(url: string): boolean {
 	return SOCIAL_HOSTS.some((social) => host === social || host.endsWith(`.${social}`));
 }
 
-/** n8n date or ISO string to YYYY-MM-DD; empty stays empty. */
 export function toDay(value: unknown): string {
 	const text = String(value ?? '').trim();
 	const match = /^(\d{4}-\d{2}-\d{2})/.exec(text);
@@ -51,10 +48,6 @@ function isEmpty(value: unknown): boolean {
 	);
 }
 
-/**
- * Builds the Actor input from the node's parameters. Empty values are left out, so the
- * Actor's own defaults apply. Throws when none of the operation's required inputs is set.
- */
 export function buildInput(
 	operation: string,
 	getParam: (name: string) => unknown,
@@ -87,7 +80,7 @@ export function buildInput(
 	if (spec.requireOneOf.every((key) => isEmpty(input[key]))) {
 		if (operation === 'getContactDetails' && skipSocial && toList(raw.websites).length > 0) {
 			throw new Error(
-				'All websites are social-network URLs and were skipped. Turn off Skip Social-Network URLs to scan them anyway.',
+				"The 'Websites' field holds only social-network URLs, which were skipped. Turn off 'Skip Social-Network URLs' under 'Options' to scan them.",
 			);
 		}
 		throw new Error(spec.requireMessage);
@@ -95,29 +88,182 @@ export function buildInput(
 	return input;
 }
 
-/** The HTTP request the node sends: run the Actor and return its dataset items. */
-export function buildRequest(
+export const PAGE_SIZE = 1000;
+export const MAX_TIMEOUT_SECS = 21600;
+
+const TERMINAL = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'];
+const STOPPED_EARLY =
+	/[1-9][\d,]* not (processed|started)|not finished|not looked up|were not (crawled|used)|not pushed|stopped (before|\d+ s before)|raise the timeout/i;
+const STOPPED_AT_CAP = /stopped at/i;
+const CAP_HIT_ON_LAST_ITEM = /\b0 not (processed|started)|\b(\d+) of \2 names looked up/i;
+const TEAM_ACTOR = 'team-page-contacts';
+const DEFAULT_PEOPLE_PER_DOMAIN = 25;
+
+export function endedEarly(statusMessage: string): boolean {
+	return (
+		STOPPED_EARLY.test(statusMessage) ||
+		(STOPPED_AT_CAP.test(statusMessage) && !CAP_HIT_ON_LAST_ITEM.test(statusMessage))
+	);
+}
+
+export function simplifyRow(operation: string, row: IDataObject): IDataObject {
+	const simple: IDataObject = {};
+	for (const field of ACTOR_OPERATIONS[operation].simpleFields) {
+		if (field in row) simple[field] = row[field];
+	}
+	return simple;
+}
+
+export function errorTitle(error: unknown): string | undefined {
+	const status = errorStatus(error);
+	if (status === 401) return 'Apify did not accept the API token';
+	if (status === 402 || status === 403) return 'Apify refused to start the run';
+	return undefined;
+}
+
+function errorStatus(error: unknown): number {
+	const e = error as { httpCode?: unknown; statusCode?: unknown; response?: { status?: unknown } };
+	return Number(e?.httpCode ?? e?.statusCode ?? e?.response?.status);
+}
+
+export function buildStartRequest(
 	operation: string,
 	input: IDataObject,
-	timeoutSecs = 300,
+	timeoutSecs = 3600,
 	memoryMb = 1024,
 	maxChargeUsd?: number,
 ): IHttpRequestOptions {
 	const actor = ACTOR_OPERATIONS[operation].actor;
 	return {
 		method: 'POST',
-		url: `${API_BASE}/acts/${ACTOR_OWNER}~${actor}/run-sync-get-dataset-items`,
+		url: `${API_BASE}/acts/${ACTOR_OWNER}~${actor}/runs`,
 		qs: {
-			timeout: timeoutSecs,
+			timeout: Math.min(timeoutSecs, MAX_TIMEOUT_SECS),
 			memory: memoryMb,
-			clean: true,
-			format: 'json',
-			...(maxChargeUsd !== undefined && maxChargeUsd > 0 ? { maxTotalChargeUsd: maxChargeUsd } : {}),
+			waitForFinish: 60,
+			...(maxChargeUsd !== undefined && maxChargeUsd > 0
+				? { maxTotalChargeUsd: maxChargeUsd }
+				: {}),
 		},
 		headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
 		body: input,
 		json: true,
-		// Leave room past the Actor timeout for Apify to return the items.
-		timeout: (timeoutSecs + 60) * 1000,
+		timeout: 90_000,
 	};
+}
+
+export function buildPollRequest(runId: string): IHttpRequestOptions {
+	return {
+		method: 'GET',
+		url: `${API_BASE}/actor-runs/${runId}`,
+		qs: { waitForFinish: 60 },
+		headers: { Accept: 'application/json' },
+		json: true,
+		timeout: 90_000,
+	};
+}
+
+export function buildItemsRequest(datasetId: string, offset: number): IHttpRequestOptions {
+	return {
+		method: 'GET',
+		url: `${API_BASE}/datasets/${datasetId}/items`,
+		qs: { skipHidden: true, format: 'json', limit: PAGE_SIZE, offset },
+		headers: { Accept: 'application/json' },
+		json: true,
+		timeout: 90_000,
+	};
+}
+
+export function buildDomainSummaryRequest(keyValueStoreId: string): IHttpRequestOptions {
+	return {
+		method: 'GET',
+		url: `${API_BASE}/key-value-stores/${keyValueStoreId}/records/DOMAIN_SUMMARY`,
+		headers: { Accept: 'application/json' },
+		json: true,
+		timeout: 90_000,
+	};
+}
+
+export interface ActorRun {
+	id: string;
+	status: string;
+	statusMessage: string;
+	datasetId: string;
+	keyValueStoreId: string;
+	url: string;
+	peopleHeldBack?: boolean;
+}
+
+export function readRun(response: unknown): ActorRun {
+	const data = ((response as IDataObject)?.data ?? {}) as IDataObject;
+	if (!data.id) throw new Error('Apify did not return a run');
+	return {
+		id: String(data.id),
+		status: String(data.status),
+		statusMessage: String(data.statusMessage ?? '')
+			.split(' Next: ')[0]
+			.trim(),
+		datasetId: String(data.defaultDatasetId),
+		keyValueStoreId: String(data.defaultKeyValueStoreId ?? ''),
+		url: `https://console.apify.com/view/runs/${String(data.id)}`,
+	};
+}
+
+export function isFinished(run: ActorRun): boolean {
+	return TERMINAL.includes(run.status);
+}
+
+export function incompleteReason(run: ActorRun): string | undefined {
+	if (run.status === 'SUCCEEDED' && !endedEarly(run.statusMessage) && !run.peopleHeldBack)
+		return undefined;
+	const ended =
+		run.status === 'SUCCEEDED'
+			? 'stopped before the whole list was done'
+			: `ended as ${run.status}`;
+	return `The Apify run ${ended}. ${run.statusMessage} See ${run.url}`;
+}
+
+async function peopleHeldBack(
+	send: (request: IHttpRequestOptions) => Promise<unknown>,
+	run: ActorRun,
+	input: IDataObject,
+): Promise<boolean> {
+	const perDomain = Number(input.maxPeoplePerDomain ?? DEFAULT_PEOPLE_PER_DOMAIN) || Infinity;
+	try {
+		const domains = (await send(buildDomainSummaryRequest(run.keyValueStoreId))) as IDataObject[];
+		return domains.some(
+			(d) => Number(d.peoplePushed ?? 0) < Math.min(Number(d.peopleFound ?? 0), perDomain),
+		);
+	} catch {
+		return true;
+	}
+}
+
+export async function runOperation(
+	send: (request: IHttpRequestOptions) => Promise<unknown>,
+	start: IHttpRequestOptions,
+): Promise<{ rows: IDataObject[]; run: ActorRun }> {
+	let run = readRun(await send(start));
+	while (!isFinished(run)) run = readRun(await send(buildPollRequest(run.id)));
+	const rows: IDataObject[] = [];
+	for (let offset = 0; ; offset += PAGE_SIZE) {
+		const page = (await send(buildItemsRequest(run.datasetId, offset))) as IDataObject[];
+		rows.push(...page);
+		if (page.length < PAGE_SIZE) break;
+	}
+	if (start.url.includes(`~${TEAM_ACTOR}/`) && STOPPED_AT_CAP.test(run.statusMessage)) {
+		run.peopleHeldBack = await peopleHeldBack(send, run, (start.body ?? {}) as IDataObject);
+	}
+	return { rows, run };
+}
+
+export function errorHint(error: unknown): string | undefined {
+	const status = errorStatus(error);
+	if (status === 401) {
+		return 'Copy your API token from https://console.apify.com/settings/integrations into the Data Gleaner credential.';
+	}
+	if (status === 402 || status === 403) {
+		return 'Check your plan and usage limit at https://console.apify.com/billing.';
+	}
+	return undefined;
 }

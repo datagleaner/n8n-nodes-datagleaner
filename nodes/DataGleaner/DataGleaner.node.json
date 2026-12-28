@@ -1,17 +1,26 @@
 {
 	"node": "n8n-nodes-datagleaner.dataGleaner",
-	"nodeVersion": "1.0",
+	"nodeVersion": "1.1",
 	"codexVersion": "1.0",
 	"categories": ["Data & Storage", "Marketing & Content", "Sales"],
+	"alias": [
+		"apify",
+		"email finder",
+		"contact details",
+		"company website",
+		"domain finder",
+		"team members",
+		"lead enrichment"
+	],
 	"resources": {
 		"credentialDocumentation": [
 			{
-				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner?tab=readme-ov-file#credentials"
+				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner#credentials"
 			}
 		],
 		"primaryDocumentation": [
 			{
-				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner?tab=readme-ov-file"
+				"url": "https://github.com/datagleaner/n8n-nodes-datagleaner#readme"
 			}
 		]
 	}

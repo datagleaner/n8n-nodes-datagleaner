@@ -10,7 +10,15 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 import { RETIRED_OPERATIONS, operationOptions, operationProperties } from './operations';
-import { buildInput, buildRequest } from './request';
+import {
+	buildInput,
+	buildStartRequest,
+	errorHint,
+	errorTitle,
+	incompleteReason,
+	runOperation,
+	simplifyRow,
+} from './request';
 
 export class DataGleaner implements INodeType {
 	description: INodeTypeDescription = {
@@ -21,10 +29,11 @@ export class DataGleaner implements INodeType {
 			dark: 'file:../../icons/datagleaner.dark.svg',
 		},
 		group: ['input'],
-		version: 1,
+		version: [1, 1.1],
+		defaultVersion: 1.1,
 		subtitle: '={{$parameter["operation"]}}',
 		description:
-			'Get website contact details, company websites and team members with Data Gleaner Apify Actors',
+			'Get website contact details, company websites and team members with Data Gleaner Actors on Apify',
 		defaults: {
 			name: 'Data Gleaner',
 		},
@@ -70,8 +79,9 @@ export class DataGleaner implements INodeType {
 					try {
 						extraInput = JSON.parse(extra) as IDataObject;
 					} catch {
-						throw new NodeOperationError(this.getNode(), 'Extra Input is not valid JSON', {
+						throw new NodeOperationError(this.getNode(), "'Extra Input (JSON)' is not valid JSON", {
 							itemIndex: i,
+							description: "Correct or empty the 'Extra Input (JSON)' field under 'Run Settings'",
 						});
 					}
 				} else if (extra && typeof extra === 'object') {
@@ -91,22 +101,31 @@ export class DataGleaner implements INodeType {
 					});
 				}
 
-				const request = buildRequest(
-					operation,
-					input,
-					(settings.timeout as number) ?? 300,
-					(settings.memory as number) ?? 1024,
-					Number(settings.maxChargeUsd) || undefined,
+				const { rows, run } = await runOperation(
+					async (request) =>
+						await this.helpers.httpRequestWithAuthentication.call(this, 'dataGleanerApi', request),
+					buildStartRequest(
+						operation,
+						input,
+						(settings.timeout as number) ?? 3600,
+						(settings.memory as number) ?? 1024,
+						Number(settings.maxChargeUsd) || undefined,
+					),
 				);
-				const response = (await this.helpers.httpRequestWithAuthentication.call(
-					this,
-					'dataGleanerApi',
-					request,
-				)) as IDataObject[] | IDataObject;
+				const reason = incompleteReason(run);
+				if (reason && (rows.length === 0 || settings.failOnIncomplete === true)) {
+					throw new NodeOperationError(this.getNode(), reason, { itemIndex: i });
+				}
+				if (reason) this.logger.warn(reason);
 
-				const results = Array.isArray(response) ? response : [response];
-				for (const result of results) {
-					returnData.push({ json: result, pairedItem: { item: i } });
+				const simplify =
+					this.getNode().typeVersion >= 1.1 &&
+					(this.getNodeParameter('simplify', i, true) as boolean);
+				for (const row of rows) {
+					returnData.push({
+						json: simplify ? simplifyRow(operation, row) : row,
+						pairedItem: { item: i },
+					});
 				}
 			} catch (error) {
 				if (this.continueOnFail()) {
@@ -119,7 +138,12 @@ export class DataGleaner implements INodeType {
 				if (error instanceof NodeOperationError) {
 					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}
-				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
+				const message = errorTitle(error);
+				const description = errorHint(error);
+				throw new NodeApiError(this.getNode(), error as JsonObject, {
+					itemIndex: i,
+					...(message ? { message, description } : {}),
+				});
 			}
 		}
 

@@ -28,9 +28,15 @@ Put one company per line in **Company Names** (add a location after a comma to t
 
 Put company domains in **Company Websites** (`acme.com`, `https://acme.com/team`). Example: `stripe.com` with **Max People Per Domain** 5 returns the five most senior people the site names, each with `personName`, `jobTitle` and seniority. Use Options to filter **Seniority** (founders and C-level only, for instance) or to pass **Company Names** instead of websites, which finds each website first. Only the company's own public pages are read, and the Actor obeys robots.txt. Use the data under the privacy and marketing law that applies to you.
 
+### Simplify
+
+**Simplify** is on by default and returns at most 10 fields per record, which keeps items small, also when an AI Agent uses the node. Turn it off to get every field the Actor returns. Nodes saved with an earlier version of this package keep returning every field.
+
+### Cost and input lists
+
 Pricing is pay per event on your Apify account and can change, so the current price for each operation is on its Apify page linked in the table. The **Max Charge (USD)** run setting caps a run.
 
-Fields that take several values (websites, keywords, users, URLs) accept a comma or newline separated list. Any other input field an Actor supports, such as `proxyConfiguration`, can be passed under **Run Settings > Extra Input (JSON)**.
+**Websites** and **Company Websites** accept a comma or newline separated list. Any other input field an Actor supports, such as `proxyConfiguration`, can be passed under **Run Settings > Extra Input (JSON)**.
 
 ## Credentials
 
@@ -40,7 +46,7 @@ You need an Apify account (the free plan works) and its API token.
 2. Open **Apify Console > Settings > API & Integrations** and copy your personal API token.
 3. In n8n, create a **Data Gleaner (Apify) API** credential and paste the token.
 
-Runs are billed to your Apify account at each Actor's Store price. The "Max ... per ..." field on each operation caps how many records, and so how much cost, a run can produce.
+Runs are billed to your Apify account at each Actor's Store price. **Max People Per Domain** caps the records of Find Team Members, and **Max Charge (USD)** caps the cost of any run.
 
 ## Compatibility
 
@@ -48,16 +54,18 @@ Built with `@n8n/node-cli` and tested against n8n-workflow 2.x (n8n 1.x and 2.x)
 
 ## Usage
 
-Each operation calls Apify's synchronous endpoint `POST /v2/acts/datagleaner~<actor>/run-sync-get-dataset-items`, which waits for the run to finish and returns its records. Apify allows a synchronous run at most 300 seconds, so keep inputs small per node execution (a few websites, keywords or users) and loop over larger lists with n8n's **Loop Over Items** node. In testing, each operation returned 3 records in under 10 seconds.
+Each operation starts the Actor run, waits for it to finish and returns all its records. Put the whole list in one execution: hundreds of websites in one run is fine, and it is faster than looping over them one by one. Join the values into one field first, for example `{{ $input.all().map(i => i.json.website).join('\n') }}` with **Execute Once** switched on in the node's settings.
+
+A run may take up to an hour by default (**Run Settings > Timeout**, at most 6 hours). Set **Max Charge (USD)** to cap what a run can cost. If either limit ends a run before the list is done, the node returns the records found so far and writes the reason and a link to the run to the n8n log; switch on **Fail When the List Is Not Finished** to stop the workflow instead. n8n's own execution timeout still applies.
 
 If an input item fails, the node stops the workflow with Apify's error message, or returns `{ "error": "..." }` for that item when **Settings > On Error** is set to continue.
 
 ## Templates
 
-Two importable workflows are in [`templates/`](templates). In n8n, choose **Workflows > Import from File** (or paste the JSON onto the canvas), then pick your credentials and fill in the highlighted nodes.
+Two example workflows are in [`templates/`](https://github.com/datagleaner/n8n-nodes-datagleaner/tree/main/templates). In n8n, choose **Workflows > Import from File** (or paste the JSON onto the canvas), then pick your credentials and fill in the highlighted nodes.
 
-* [`enrich-company-websites.json`](templates/enrich-company-websites.json): Manual Trigger, read a Google Sheet with a `website` column, Get Contact Details, then write emails, phones and social profiles back to a sheet (each website sent once and joined on `website`, every row updated by row number, capped at US$1 per 200 websites).
-* [`company-names-to-team-contacts.json`](templates/company-names-to-team-contacts.json): Manual Trigger, Google Sheet with a `company` column, Find Company Website, Find Team Members for the websites found, then append name, title, seniority and company to a Google Sheet.
+* [`enrich-company-websites.json`](https://github.com/datagleaner/n8n-nodes-datagleaner/blob/main/templates/enrich-company-websites.json): Manual Trigger, read a Google Sheet with a `website` column, Get Contact Details, then write emails, phones and social profiles back to a sheet (each website sent once and joined on `website`, every row updated by row number, capped at US$1 per 200 websites).
+* [`company-names-to-team-contacts.json`](https://github.com/datagleaner/n8n-nodes-datagleaner/blob/main/templates/company-names-to-team-contacts.json): Manual Trigger, Google Sheet with a `company` column, Find Company Website, Find Team Members for the websites found, then append name, title, seniority and company to a Google Sheet.
 
 **Acceptable use:** do not use the results to send unsolicited commercial messages where the law forbids it; see [Responsible use](https://apify.com/datagleaner/website-contact-details-scraper#responsible-use).
 
@@ -65,35 +73,8 @@ Two importable workflows are in [`templates/`](templates). In n8n, choose **Work
 
 * [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
 * [Data Gleaner on the Apify Store](https://apify.com/datagleaner)
-* [Guide: find emails from a list of websites in n8n](https://keencrest-guides.web.app/find-emails-from-website-list-in-n8n.html)
-* [Apify API: run Actor synchronously and get dataset items](https://docs.apify.com/api/v2/act-run-sync-get-dataset-items-post)
+* [Apify API: run Actor](https://docs.apify.com/api/v2/act-runs-post)
 
 ## Version history
 
-### 0.1.0
-
-First release: five operations, one per Data Gleaner Actor.
-
-### 0.2.0
-
-Added one more operation (retired on 27 November 2026, see 0.4.0). (Find Company Websites was removed on 2 November 2026 when its Actor was discontinued.)
-
-### 0.2.1
-
-Adds **Max Charge (USD)** under Run Settings (sent as `maxTotalChargeUsd` on every Actor run; empty keeps your Apify account default) and **Skip Social-Network URLs** under Get Contact Details options (on by default: Facebook, Instagram, LinkedIn, X/Twitter, TikTok, YouTube and Linktree URLs are dropped before the run). Self-hosters installing by hand into the nodes folder may need `npm install --ignore-scripts --legacy-peer-deps`.
-
-### 0.2.2
-
-Template update (the templates concerned were removed in 0.4.0).
-
-### 0.3.0
-
-Adds **Find Company Website** (company-domain-finder) and **Find Team Members** (team-page-contacts), so company names can flow to websites and on to named people inside n8n. New template: company-names-to-team-contacts.json.
-
-### 0.3.2
-
-README only: adds a link to an optional paid setup service. No code changes.
-
-### 0.4.0
-
-Removed the Find Local Business Leads operation and its fields; its Actor was retired on 27 November 2026 for legal reasons. A saved workflow that still uses it now stops with "This operation was retired on 2026-11-27; use Find Company Website then Website Contact Details" and sends no request. The two Maps templates were removed. See CHANGELOG.md.
+See [CHANGELOG.md](https://github.com/datagleaner/n8n-nodes-datagleaner/blob/main/CHANGELOG.md).

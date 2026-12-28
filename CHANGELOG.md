@@ -1,8 +1,17 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- Long lists finish in one execution. The node now starts the run and waits for it (default limit 1 hour, at most 6) instead of using Apify's 300-second synchronous call, which returned a partial list without saying so.
+- When a time or charge limit ends a run early, the reason is written to the n8n log, or stops the workflow with the new **Fail When the List Is Not Finished** setting. A run that ends early with no records is an error. A charge limit reached exactly on the last item is not reported as an unfinished list.
+- A refused token or an account without credit now names the Apify page to open.
+- **Simplify** (on by default for new nodes): at most 10 fields per record. Nodes saved before 0.5.0 keep returning every field.
+- Error messages name the field to change. Action names and placeholders follow the n8n UX guidelines.
+- README: the paid setup service and the guide link are gone.
+
 ## 0.4.2 (2026-12-21)
 
-- Published from GitHub Actions with an npm provenance statement (required for n8n verified community nodes). No behaviour change.
+- Published from GitHub Actions with an npm provenance statement. No behaviour change.
 
 ## 0.4.0 (2026-11-27)
 

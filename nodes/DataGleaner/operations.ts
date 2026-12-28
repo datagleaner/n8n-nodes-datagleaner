@@ -1,64 +1,87 @@
 import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
-/**
- * One operation per live Data Gleaner Actor. Every parameter `name` below is the exact
- * field name in that Actor's input schema (actors/<folder>/.actor/input_schema.json), so the
- * node sends parameters through unchanged, except the fields listed in `lists` (a comma or
- * newline separated string becomes an array) and `dates` (an n8n date becomes YYYY-MM-DD).
- */
 export interface ActorOperation {
 	actor: string;
-	/** Top-level node parameters sent as Actor input. */
 	fields: string[];
-	/** The node's collection parameter whose entries are also sent as Actor input. */
 	optionsName: string;
 	lists: string[];
-	/** Like `lists`, but split on new lines only, for values that may contain commas (regexes). */
 	lineLists?: string[];
 	dates: string[];
-	/** At least one of these must be non-empty, or the Actor has nothing to do. */
+	simpleFields: string[];
 	requireOneOf: string[];
-	/** The error shown when none of `requireOneOf` is filled in, in the node's own labels. */
 	requireMessage: string;
 }
 
 export const ACTOR_OPERATIONS: Record<string, ActorOperation> = {
 	getContactDetails: {
 		actor: 'website-contact-details-scraper',
+		simpleFields: [
+			'website',
+			'companyName',
+			'bestEmail',
+			'emailList',
+			'phoneList',
+			'linkedin',
+			'facebook',
+			'instagram',
+			'status',
+			'failureReason',
+		],
 		fields: ['websites'],
 		optionsName: 'contactOptions',
 		lists: ['websites'],
 		dates: [],
 		requireOneOf: ['websites'],
-		requireMessage: 'Enter at least one website',
+		requireMessage: "Enter at least one website in the 'Websites' field",
 	},
 	findCompanyWebsite: {
 		actor: 'company-domain-finder',
+		simpleFields: [
+			'input',
+			'companyName',
+			'found',
+			'domain',
+			'website',
+			'confidence',
+			'bestEmail',
+			'emailList',
+			'phoneList',
+			'note',
+		],
 		fields: ['companies', 'country'],
 		optionsName: 'companyOptions',
 		lists: [],
-		// Names may contain commas ("Bosch, Germany"), so split on new lines only.
 		lineLists: ['companies'],
 		dates: [],
 		requireOneOf: ['companies'],
-		requireMessage: 'Enter at least one company name, e.g. Stripe or Bosch, Germany',
+		requireMessage:
+			"Enter at least one company name in the 'Company Names' field, e.g. Stripe or Bosch, Germany",
 	},
 	findTeamMembers: {
 		actor: 'team-page-contacts',
+		simpleFields: [
+			'companyName',
+			'domain',
+			'personName',
+			'jobTitle',
+			'seniority',
+			'email',
+			'linkedinUrl',
+			'input',
+			'status',
+			'failureReason',
+		],
 		fields: ['domains', 'maxPeoplePerDomain'],
 		optionsName: 'teamOptions',
 		lists: ['domains'],
 		lineLists: ['companyNames'],
 		dates: [],
 		requireOneOf: ['domains', 'companyNames'],
-		requireMessage: 'Enter at least one company website, or add company names under Options',
+		requireMessage:
+			"Enter at least one website in the 'Company Websites' field, or add company names under 'Options'",
 	},
 };
 
-/**
- * Operations removed from the node. A saved workflow may still hold one of these values, so the
- * node refuses it with this message instead of running anything.
- */
 export const RETIRED_OPERATIONS: Record<string, string> = {
 	findLocalLeads:
 		'This operation was retired on 2026-11-27; use Find Company Website then Website Contact Details',
@@ -69,21 +92,21 @@ export const operationOptions: INodePropertyOptions[] = [
 	{
 		name: 'Find Company Website',
 		value: 'findCompanyWebsite',
-		action: 'Find the website of a company from its name',
+		action: 'Find company website',
 		description:
 			'Turn company names into their official website domains, with a confidence score and optional emails and phones',
 	},
 	{
 		name: 'Find Team Members',
 		value: 'findTeamMembers',
-		action: 'Find named team members from company websites',
+		action: 'Find team members',
 		description:
 			"Read a company's own team, about or leadership pages for named people with job titles and seniority",
 	},
 	{
 		name: 'Get Contact Details',
 		value: 'getContactDetails',
-		action: 'Get contact details from websites',
+		action: 'Get contact details',
 		description: 'Find emails, phone numbers and social profiles on company websites',
 	},
 ];
@@ -97,7 +120,7 @@ const contactDetails: INodeProperties[] = [
 		type: 'string',
 		required: true,
 		default: '',
-		placeholder: 'https://www.example.com, stripe.com',
+		placeholder: 'e.g. stripe.com, https://www.example.com',
 		description:
 			'Company websites to scan. Only the same domain is crawled. Separate several values with commas or new lines.',
 		displayOptions: show('getContactDetails'),
@@ -115,7 +138,7 @@ const contactDetails: INodeProperties[] = [
 				name: 'defaultCountry',
 				type: 'string',
 				default: '',
-				placeholder: 'US',
+				placeholder: 'e.g. US',
 				description:
 					"ISO country code used to read local phone numbers when the site's own country cannot be inferred",
 			},
@@ -162,7 +185,7 @@ const companyWebsite: INodeProperties[] = [
 		typeOptions: { rows: 3 },
 		required: true,
 		default: '',
-		placeholder: 'Stripe\nBosch, Germany',
+		placeholder: 'e.g. Stripe\nBosch, Germany',
 		description:
 			'One company per line. Add a location after a comma to tell same-named companies apart. Companies whose website is not found are free.',
 		displayOptions: show('findCompanyWebsite'),
@@ -172,7 +195,7 @@ const companyWebsite: INodeProperties[] = [
 		name: 'country',
 		type: 'string',
 		default: '',
-		placeholder: 'DE',
+		placeholder: 'e.g. DE',
 		description:
 			'Country name or ISO code applied to every name that has none of its own. Picks the right local site, e.g. bosch.de over bosch.com.',
 		displayOptions: show('findCompanyWebsite'),
@@ -198,8 +221,9 @@ const companyWebsite: INodeProperties[] = [
 				name: 'city',
 				type: 'string',
 				default: '',
-				placeholder: 'Austin',
-				description: 'City applied to every name that has none of its own. Helps with local businesses.',
+				placeholder: 'e.g. Austin',
+				description:
+					'City applied to every name that has none of its own. Helps with local businesses.',
 			},
 			{
 				displayName: 'Companies in Parallel',
@@ -214,7 +238,7 @@ const companyWebsite: INodeProperties[] = [
 				name: 'industry',
 				type: 'string',
 				default: '',
-				placeholder: 'coffee roaster',
+				placeholder: 'e.g. coffee roaster',
 				description: 'A word or two about what the companies do, used to prefer the right match',
 			},
 			{
@@ -223,7 +247,8 @@ const companyWebsite: INodeProperties[] = [
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 500 },
 				default: 50,
-				description: 'Only used with Add Emails and Phones. At most this many websites are scanned.',
+				description:
+					'Only used with Add Emails and Phones. At most this many websites are scanned.',
 			},
 			{
 				displayName: 'Minimum Confidence',
@@ -252,7 +277,7 @@ const teamMembers: INodeProperties[] = [
 		name: 'domains',
 		type: 'string',
 		default: '',
-		placeholder: 'acme.com, https://www.example.com/team',
+		placeholder: 'e.g. acme.com, https://www.example.com/team',
 		description:
 			'Company domains or team page URLs. Only the same domain is crawled. Separate several values with commas or new lines. Leave empty to use company names under Options instead.',
 		displayOptions: show('findTeamMembers'),
@@ -281,7 +306,7 @@ const teamMembers: INodeProperties[] = [
 				type: 'string',
 				typeOptions: { rows: 3 },
 				default: '',
-				placeholder: 'Stripe\nBosch, Germany',
+				placeholder: 'e.g. Stripe\nBosch, Germany',
 				description:
 					'One company per line, when you do not have their websites. Runs Company Domain Finder on your account first, which bills its own price per website found. Add a location after a comma to tell same-named companies apart.',
 			},
@@ -307,7 +332,7 @@ const teamMembers: INodeProperties[] = [
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 10 },
 				default: 4,
-				description: 'Team, about, leadership and Impressum pages read per domain, after the home page',
+				description: 'Team, about and leadership pages read per domain, after the home page',
 			},
 			{
 				displayName: 'Request Timeout (Seconds)',
@@ -338,7 +363,17 @@ const teamMembers: INodeProperties[] = [
 	},
 ];
 
-/** Run settings shared by every operation. Not sent as Actor input. */
+const simplify: INodeProperties[] = [
+	{
+		displayName: 'Simplify',
+		name: 'simplify',
+		type: 'boolean',
+		default: true,
+		description: 'Whether to return a simplified version of the response instead of the raw data',
+		displayOptions: { show: { '@version': [{ _cnd: { gte: 1.1 } }] } },
+	},
+];
+
 const runSettings: INodeProperties[] = [
 	{
 		displayName: 'Run Settings',
@@ -354,6 +389,14 @@ const runSettings: INodeProperties[] = [
 				default: '{}',
 				description:
 					'Any other Actor input fields, merged over the fields above, e.g. {"proxyConfiguration": {"useApifyProxy": true}}. See the Actor\'s input tab on Apify.',
+			},
+			{
+				displayName: 'Fail When the List Is Not Finished',
+				name: 'failOnIncomplete',
+				type: 'boolean',
+				default: false,
+				description:
+					'Whether to stop with an error when the run hits its time or charge limit before every input is done. When off, the rows found so far are returned and the reason is written to the n8n log.',
 			},
 			{
 				displayName: 'Max Charge (USD)',
@@ -381,10 +424,10 @@ const runSettings: INodeProperties[] = [
 				displayName: 'Timeout (Seconds)',
 				name: 'timeout',
 				type: 'number',
-				typeOptions: { minValue: 10, maxValue: 300 },
-				default: 300,
+				typeOptions: { minValue: 10, maxValue: 21600 },
+				default: 3600,
 				description:
-					'Apify waits at most 300 seconds for a synchronous run. Keep inputs small enough to finish in that time.',
+					'How long the run may take on Apify. The node waits for it, so a list of hundreds of websites fits in one execution.',
 			},
 		],
 	},
@@ -394,5 +437,6 @@ export const operationProperties: INodeProperties[] = [
 	...contactDetails,
 	...companyWebsite,
 	...teamMembers,
+	...simplify,
 	...runSettings,
 ];
