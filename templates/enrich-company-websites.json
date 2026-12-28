@@ -41,9 +41,12 @@
     {
       "parameters": {
         "operation": "getContactDetails",
-        "websites": "={{ $json.website }}",
+        "websites": "={{ $json.websites }}",
         "contactOptions": {
           "maxPagesPerSite": 8
+        },
+        "runSettings": {
+          "maxChargeUsd": 1
         }
       },
       "id": "a1000000-0000-4000-8000-000000000003",
@@ -51,7 +54,7 @@
       "type": "n8n-nodes-datagleaner.dataGleaner",
       "typeVersion": 1,
       "position": [
-        480,
+        700,
         0
       ],
       "credentials": {
@@ -64,7 +67,7 @@
     },
     {
       "parameters": {
-        "operation": "appendOrUpdate",
+        "operation": "update",
         "documentId": {
           "__rl": true,
           "value": "",
@@ -78,16 +81,17 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "website": "={{ $('Read Companies').item.json.website }}",
-            "emails": "={{ ($json.emailList || []).join(', ') }}",
-            "phones": "={{ ($json.phoneList || []).join(', ') }}",
-            "linkedin": "={{ ($json.linkedin || []).join(', ') }}",
-            "twitter": "={{ ($json.twitter || []).join(', ') }}",
-            "facebook": "={{ ($json.facebook || []).join(', ') }}",
-            "instagram": "={{ ($json.instagram || []).join(', ') }}"
+            "row_number": "={{ $json.row_number }}",
+            "emails": "={{ $json.emails }}",
+            "phones": "={{ $json.phones }}",
+            "linkedin": "={{ $json.linkedin }}",
+            "twitter": "={{ $json.twitter }}",
+            "facebook": "={{ $json.facebook }}",
+            "instagram": "={{ $json.instagram }}",
+            "status": "={{ $json.status }}"
           },
           "matchingColumns": [
-            "website"
+            "row_number"
           ],
           "schema": [],
           "attemptToConvertTypes": false,
@@ -100,11 +104,37 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        720,
+        1160,
         0
       ],
       "notesInFlow": true,
       "notes": "Point this at the same sheet (or another tab). Rows are matched on the website column, so reruns update instead of duplicating. Add columns named emails, phones, linkedin, twitter, facebook, instagram."
+    },
+    {
+      "parameters": {
+        "jsCode": "const cell = (value) => String(value || '').trim().split(/[\\s;]+|,(?=\\s|https?:|www\\.)/)[0].split(/[?#]/)[0].replace(/[,;]+$/, '');\nconst siteKey = (value) => {\n  const m = /^(?:[a-z][a-z0-9+.-]*:\\/\\/)?([^\\/?#\\s@,;]+\\.[^\\/?#\\s@,;]+)(?=$|[\\/?#])(.*)$/i.exec(cell(value));\n  if (!m) return '';\n  const host = m[1].toLowerCase().replace(/:\\d+$/, '').replace(/\\.$/, '').replace(/^www\\./, '');\n  const path = m[2].replace(/\\/+$/, '');\n  if (/(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|instagram\\.com|linkedin\\.com|x\\.com|twitter\\.com|tiktok\\.com|youtube\\.com|youtu\\.be|linktr\\.ee|goo\\.gl|g\\.page)$/.test(host)) return '';\n  if (/^(maps\\.)?google\\.[a-z.]{2,6}$/.test(host)) return '';\n  return /^(sites\\.google\\.com|yell\\.com|yellowpages\\.com|yelp\\.[a-z.]+|tripadvisor\\.[a-z.]+)$/.test(host) ? host + path : host;\n};\nconst depth = (value) => value.replace(/^[a-z]+:\\/\\//i, '').replace(/\\/+$/, '').split('/').length;\nconst best = new Map();\nfor (const { json } of $input.all()) {\n  const key = siteKey(json.website);\n  if (!key) continue;\n  const sent = cell(json.website);\n  if (!best.has(key) || depth(sent) < depth(best.get(key))) best.set(key, sent);\n}\nconst websites = [...best.values()];\nconst bodies = [];\nfor (let i = 0; i < websites.length; i += 200) {\n  bodies.push({ json: { websites: websites.slice(i, i + 200).join('\\n') } });\n}\nreturn bodies;"
+      },
+      "id": "d1400000-0000-4000-8000-0000000000a1",
+      "name": "Unique websites",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cell = (value) => String(value || '').trim().split(/[\\s;]+|,(?=\\s|https?:|www\\.)/)[0].split(/[?#]/)[0].replace(/[,;]+$/, '');\nconst siteKey = (value) => {\n  const m = /^(?:[a-z][a-z0-9+.-]*:\\/\\/)?([^\\/?#\\s@,;]+\\.[^\\/?#\\s@,;]+)(?=$|[\\/?#])(.*)$/i.exec(cell(value));\n  if (!m) return '';\n  const host = m[1].toLowerCase().replace(/:\\d+$/, '').replace(/\\.$/, '').replace(/^www\\./, '');\n  const path = m[2].replace(/\\/+$/, '');\n  if (/(^|\\.)(facebook\\.com|fb\\.com|fb\\.me|instagram\\.com|linkedin\\.com|x\\.com|twitter\\.com|tiktok\\.com|youtube\\.com|youtu\\.be|linktr\\.ee|goo\\.gl|g\\.page)$/.test(host)) return '';\n  if (/^(maps\\.)?google\\.[a-z.]{2,6}$/.test(host)) return '';\n  return /^(sites\\.google\\.com|yell\\.com|yellowpages\\.com|yelp\\.[a-z.]+|tripadvisor\\.[a-z.]+)$/.test(host) ? host + path : host;\n};\nconst found = new Map();\nfor (const { json } of $input.all()) {\n  const key = siteKey(json.website);\n  if (key) found.set(key, json);\n}\nreturn $('Read Companies').all()\n  .filter(({ json }) => String(json.website || '').trim())\n  .map(({ json }) => {\n    const key = siteKey(json.website);\n    const hit = found.get(key);\n    return { json: {\n      row_number: json.row_number,\n      emails: (hit?.emailList || []).join(', '),\n      phones: (hit?.phoneList || []).join(', '),\n      linkedin: (hit?.linkedin || []).join(', '),\n      twitter: (hit?.twitter || []).join(', '),\n      facebook: (hit?.facebook || []).join(', '),\n      instagram: (hit?.instagram || []).join(', '),\n      status: hit?.status || (key ? 'missing' : 'skipped'),\n    } };\n  });"
+      },
+      "id": "d1400000-0000-4000-8000-0000000000a2",
+      "name": "Join to sheet rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        0
+      ]
     }
   ],
   "connections": {
@@ -123,6 +153,17 @@
       "main": [
         [
           {
+            "node": "Unique websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unique websites": {
+      "main": [
+        [
+          {
             "node": "Get Contact Details",
             "type": "main",
             "index": 0
@@ -131,6 +172,17 @@
       ]
     },
     "Get Contact Details": {
+      "main": [
+        [
+          {
+            "node": "Join to sheet rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join to sheet rows": {
       "main": [
         [
           {

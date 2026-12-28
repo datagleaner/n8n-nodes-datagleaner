@@ -56,7 +56,7 @@ If an input item fails, the node stops the workflow with Apify's error message, 
 
 Two importable workflows are in [`templates/`](templates). In n8n, choose **Workflows > Import from File** (or paste the JSON onto the canvas), then pick your credentials and fill in the highlighted nodes.
 
-* [`enrich-company-websites.json`](templates/enrich-company-websites.json): Manual Trigger, read a Google Sheet with a `website` column, Get Contact Details, then write emails, phones and social profiles back to a sheet (matched on `website`, so reruns update rows).
+* [`enrich-company-websites.json`](templates/enrich-company-websites.json): Manual Trigger, read a Google Sheet with a `website` column, Get Contact Details, then write emails, phones and social profiles back to a sheet (each website sent once and joined on `website`, every row updated by row number, capped at US$1 per 200 websites).
 * [`company-names-to-team-contacts.json`](templates/company-names-to-team-contacts.json): Manual Trigger, Google Sheet with a `company` column, Find Company Website, Find Team Members for the websites found, then append name, title, seniority and company to a Google Sheet.
 
 **Acceptable use:** do not use the results to send unsolicited commercial messages where the law forbids it; see [Responsible use](https://apify.com/datagleaner/website-contact-details-scraper#responsible-use).
