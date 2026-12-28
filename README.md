@@ -59,6 +59,8 @@ Two importable workflows are in [`templates/`](templates). In n8n, choose **Work
 * [`enrich-company-websites.json`](templates/enrich-company-websites.json): Manual Trigger, read a Google Sheet with a `website` column, Get Contact Details, then write emails, phones and social profiles back to a sheet (matched on `website`, so reruns update rows).
 * [`company-names-to-team-contacts.json`](templates/company-names-to-team-contacts.json): Manual Trigger, Google Sheet with a `company` column, Find Company Website, Find Team Members for the websites found, then append name, title, seniority and company to a Google Sheet.
 
+**Acceptable use:** do not use the results to send unsolicited commercial messages where the law forbids it; see [Responsible use](https://apify.com/datagleaner/website-contact-details-scraper#responsible-use).
+
 ## Need it set up for you?
 
 We offer a paid, fixed-price setup of these workflows in your own n8n: [details](https://keencrest-guides.web.app/n8n-contact-details-workflow-setup.html). The node and templates stay free.
