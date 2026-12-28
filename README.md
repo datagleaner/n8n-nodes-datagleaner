@@ -61,10 +61,6 @@ Two importable workflows are in [`templates/`](templates). In n8n, choose **Work
 
 **Acceptable use:** do not use the results to send unsolicited commercial messages where the law forbids it; see [Responsible use](https://apify.com/datagleaner/website-contact-details-scraper#responsible-use).
 
-## Need it set up for you?
-
-We offer a paid, fixed-price setup of these workflows in your own n8n: [details](https://keencrest-guides.web.app/n8n-contact-details-workflow-setup.html). The node and templates stay free.
-
 ## Resources
 
 * [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
