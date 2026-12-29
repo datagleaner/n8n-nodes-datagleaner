@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-datagleaner",
-	"version": "0.5.0",
+	"version": "0.5.1",
 	"description": "n8n node for Data Gleaner's Apify Actors: website contact details, company name to website and team page contacts.",
 	"license": "MIT",
 	"homepage": "https://apify.com/datagleaner",

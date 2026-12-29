@@ -13,6 +13,8 @@ execFileSync(
 	[require.resolve('typescript/bin/tsc'), '-p', root, '--outDir', out, '--incremental', 'false'],
 	{ stdio: 'inherit' },
 );
+const { NodeApiError } = require('n8n-workflow');
+const { runOperation } = require(path.join(out, 'nodes/DataGleaner/request.js'));
 const { DataGleaner } = require(path.join(out, 'nodes/DataGleaner/DataGleaner.node.js'));
 const { ACTOR_OPERATIONS } = require(path.join(out, 'nodes/DataGleaner/operations.js'));
 const ACTOR_FIELDS = Object.values(ACTOR_OPERATIONS).map((o) => o.simpleFields);
@@ -36,7 +38,7 @@ function context(rows, run, settings = {}, options = {}) {
 				if (options.http) throw Object.assign(new Error('refused'), { httpCode: String(options.http) });
 				if (request.url.includes('/datasets/')) return rows.slice(request.qs.offset, request.qs.offset + request.qs.limit);
 				if (request.url.includes('/key-value-stores/')) {
-					if (!options.summary) throw new Error('not found');
+					if (!options.summary) throw Object.assign(new Error('not found'), { httpCode: '404' });
 					return options.summary;
 				}
 				const status = polls-- > 0 ? 'RUNNING' : (run.status ?? 'SUCCEEDED');
@@ -151,4 +153,101 @@ test('continue on fail returns one linked error item per failed input item', asy
 	const [out] = await execute(ctx);
 	assert.deepEqual(out.map((o) => o.pairedItem.item), [0, 1]);
 	assert.ok(out.every((o) => typeof o.json.error === 'string'));
+});
+
+const apiError = (status) =>
+	new NodeApiError(
+		{ name: 'Data Gleaner', type: 'dataGleaner', typeVersion: 1, parameters: {} },
+		{ message: 'refused', httpCode: String(status), response: { data: { error: { message: 'Refused by Apify' } } } },
+	);
+
+test('an error already wrapped by n8n keeps the hint, also with continue on fail', async () => {
+	for (const [status, page] of [[401, /settings\/integrations/], [402, /console\.apify\.com\/billing/], [403, /console\.apify\.com\/billing/]]) {
+		const ctx = context([]);
+		ctx.helpers.httpRequestWithAuthentication = async () => {
+			throw apiError(status);
+		};
+		await assert.rejects(execute(ctx), (e) => {
+			assert.match(e.description, /Refused by Apify/);
+			assert.match(e.description, page);
+			assert.equal(e.description.match(/console\.apify\.com/g).length, 1);
+			assert.match(e.message, /^Apify /);
+			assert.equal(e.context.itemIndex, 0);
+			return true;
+		});
+		ctx.continueOnFail = () => true;
+		const [[item]] = await execute(ctx);
+		assert.match(item.json.error, page);
+	}
+});
+
+const START = { method: 'POST', url: 'https://api.apify.com/v2/acts/datagleaner~website-contact-details-scraper/runs' };
+
+function connect(answer) {
+	const seen = [];
+	const pauses = [];
+	const counts = {};
+	return {
+		seen,
+		pauses,
+		pause: async (ms) => pauses.push(ms),
+		fail: (error, advice) => new Error(`${error.message} ${advice}`),
+		send: async (request) => {
+			const kind = request.method === 'POST' ? 'start' : request.url.includes('/datasets/') ? 'items' : 'poll';
+			seen.push(kind);
+			counts[kind] = (counts[kind] ?? 0) + 1;
+			const special = answer(kind, counts[kind]);
+			if (special instanceof Error) throw special;
+			if (special !== undefined) return special;
+			if (kind === 'items') return [{ a: 1 }];
+			return { data: { id: 'r1', defaultDatasetId: 'd1', status: kind === 'start' ? 'RUNNING' : 'SUCCEEDED' } };
+		},
+	};
+}
+
+const http = (status) => Object.assign(new Error(`HTTP ${status}`), { httpCode: String(status) });
+const count = (c, kind) => c.seen.filter((k) => k === kind).length;
+
+test('a poll or page read that fails for a moment is read again, and nothing is started twice', async () => {
+	for (const bad of [http(502), http(429), http(408), new Error('socket hang up'), '', '<html>busy</html>', {}]) {
+		for (const kind of ['poll', 'items']) {
+			const c = connect((k, n) => (k === kind && n <= 3 ? bad : undefined));
+			const { rows } = await runOperation(c, START);
+			assert.deepEqual(rows, [{ a: 1 }]);
+			assert.equal(count(c, 'start'), 1);
+			assert.equal(count(c, kind), 4);
+		}
+	}
+});
+
+test('a read that keeps failing ends after six tries and links the paid run', async () => {
+	for (const kind of ['poll', 'items']) {
+		const c = connect((k) => (k === kind ? http(503) : undefined));
+		await assert.rejects(runOperation(c, START), /Do not start it again.*view\/runs\/r1/);
+		assert.equal(count(c, kind), 6);
+		assert.deepEqual(c.pauses, [2000, 4000, 8000, 16000, 30000]);
+	}
+	const refused = connect((k) => (k === 'poll' ? http(404) : undefined));
+	await assert.rejects(runOperation(refused, START), /view\/runs\/r1/);
+	assert.equal(count(refused, 'poll'), 1);
+});
+
+test('a start is repeated only after a 429, and an unclear answer says to look first', async () => {
+	const limited = connect((k, n) => (k === 'start' && n === 1 ? http(429) : undefined));
+	await runOperation(limited, START);
+	assert.equal(count(limited, 'start'), 2);
+	for (const bad of [http(500), new Error('socket hang up')]) {
+		const c = connect((k) => (k === 'start' ? bad : undefined));
+		await assert.rejects(runOperation(c, START), /may have started.*actors\/runs/);
+		assert.equal(c.seen.length, 1);
+	}
+	await assert.rejects(runOperation(connect((k) => (k === 'start' ? '' : undefined)), START), /actors\/runs before you try again/);
+});
+
+test('a timeout of 0 or less never starts a run without a time limit', async () => {
+	for (const timeout of [0, -1]) {
+		const ctx = context([], {}, { timeout });
+		await execute(ctx);
+		assert.equal(ctx.sent[0].qs.timeout, 3600);
+	}
 });

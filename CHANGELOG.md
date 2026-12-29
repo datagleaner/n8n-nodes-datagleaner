@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.1 (2026-12-29)
+
+- A refused token or an account without credit now does name the Apify page to open. In 0.5.0 n8n's own error replaced that text. It is also in the `error` field when the workflow continues on fail.
+- Reading a run or its results is tried again after a network error, 408, 429, 5xx or an unreadable answer (6 tries). A run is started again only after a 429. If reading still fails, the error links the run so you do not pay for it twice.
+- A **Timeout** of 0 or less set by an expression now means the default of 1 hour, not a run without a time limit.
+
+## 0.5.0 (2026-12-29)
 
 - Long lists finish in one execution. The node now starts the run and waits for it (default limit 1 hour, at most 6) instead of using Apify's 300-second synchronous call, which returned a partial list without saying so.
 - When a time or charge limit ends a run early, the reason is written to the n8n log, or stops the workflow with the new **Fail When the List Is Not Finished** setting. A run that ends early with no records is an error. A charge limit reached exactly on the last item is not reported as an unfinished list.

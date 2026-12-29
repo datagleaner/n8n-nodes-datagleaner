@@ -2,6 +2,7 @@ import {
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	sleep,
 	type JsonObject,
 	type IDataObject,
 	type IExecuteFunctions,
@@ -18,6 +19,7 @@ import {
 	incompleteReason,
 	runOperation,
 	simplifyRow,
+	type Connection,
 } from './request';
 
 export class DataGleaner implements INodeType {
@@ -101,9 +103,22 @@ export class DataGleaner implements INodeType {
 					});
 				}
 
-				const { rows, run } = await runOperation(
-					async (request) =>
+				const connection: Connection = {
+					send: async (request) =>
 						await this.helpers.httpRequestWithAuthentication.call(this, 'dataGleanerApi', request),
+					pause: sleep,
+					fail: (error, advice) => {
+						const wrapped = new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
+						const title = advice ? undefined : errorTitle(error);
+						const hint = advice ?? errorHint(error);
+						if (title) wrapped.message = title;
+						if (hint) wrapped.description = [wrapped.description, hint].filter(Boolean).join(' ');
+						wrapped.context.itemIndex = i;
+						return wrapped;
+					},
+				};
+				const { rows, run } = await runOperation(
+					connection,
 					buildStartRequest(
 						operation,
 						input,
@@ -130,7 +145,11 @@ export class DataGleaner implements INodeType {
 			} catch (error) {
 				if (this.continueOnFail()) {
 					returnData.push({
-						json: { error: (error as Error).message },
+						json: {
+							error: [(error as Error).message, (error as NodeApiError).description]
+								.filter(Boolean)
+								.join(' '),
+						},
 						pairedItem: { item: i },
 					});
 					continue;
@@ -138,12 +157,7 @@ export class DataGleaner implements INodeType {
 				if (error instanceof NodeOperationError) {
 					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}
-				const message = errorTitle(error);
-				const description = errorHint(error);
-				throw new NodeApiError(this.getNode(), error as JsonObject, {
-					itemIndex: i,
-					...(message ? { message, description } : {}),
-				});
+				throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 			}
 		}
 

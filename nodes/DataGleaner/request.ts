@@ -90,6 +90,9 @@ export function buildInput(
 
 export const PAGE_SIZE = 1000;
 export const MAX_TIMEOUT_SECS = 21600;
+export const RUNS_PAGE = 'https://console.apify.com/actors/runs';
+
+const RETRY_DELAYS_MS = [2000, 4000, 8000, 16000, 30000];
 
 const TERMINAL = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'];
 const STOPPED_EARLY =
@@ -138,7 +141,7 @@ export function buildStartRequest(
 		method: 'POST',
 		url: `${API_BASE}/acts/${ACTOR_OWNER}~${actor}/runs`,
 		qs: {
-			timeout: Math.min(timeoutSecs, MAX_TIMEOUT_SECS),
+			timeout: Math.min(timeoutSecs > 0 ? timeoutSecs : 3600, MAX_TIMEOUT_SECS),
 			memory: memoryMb,
 			waitForFinish: 60,
 			...(maxChargeUsd !== undefined && maxChargeUsd > 0
@@ -196,7 +199,8 @@ export interface ActorRun {
 
 export function readRun(response: unknown): ActorRun {
 	const data = ((response as IDataObject)?.data ?? {}) as IDataObject;
-	if (!data.id) throw new Error('Apify did not return a run');
+	if (!data.id)
+		throw new Error(`Apify did not return a run. Look at ${RUNS_PAGE} before you try again.`);
 	return {
 		id: String(data.id),
 		status: String(data.status),
@@ -223,14 +227,57 @@ export function incompleteReason(run: ActorRun): string | undefined {
 	return `The Apify run ${ended}. ${run.statusMessage} See ${run.url}`;
 }
 
+export interface Connection {
+	send: (request: IHttpRequestOptions) => Promise<unknown>;
+	pause: (ms: number) => Promise<void>;
+	fail: (error: unknown, advice?: string) => Error;
+}
+
+interface Answer {
+	body?: unknown;
+	error?: unknown;
+}
+
+function noAnswer(error: unknown): boolean {
+	const status = errorStatus(error) || 0;
+	return status === 0 || status >= 500;
+}
+
+async function ask(
+	{ send, pause }: Connection,
+	request: IHttpRequestOptions,
+	mayRetry: (error: unknown) => boolean,
+	usable: (body: unknown) => boolean = () => true,
+): Promise<Answer> {
+	for (let i = 0; ; i++) {
+		try {
+			const body = await send(request);
+			if (!usable(body)) throw new Error('Apify sent an unreadable answer');
+			return { body };
+		} catch (error) {
+			if (i >= RETRY_DELAYS_MS.length || !mayRetry(error)) return { error };
+		}
+		await pause(RETRY_DELAYS_MS[i]);
+	}
+}
+
+const mayReadAgain = (error: unknown) => noAnswer(error) || [408, 429].includes(errorStatus(error));
+
+const isRun = (body: unknown) => Boolean(((body as IDataObject)?.data as IDataObject)?.id);
+
 async function peopleHeldBack(
-	send: (request: IHttpRequestOptions) => Promise<unknown>,
+	connection: Connection,
 	run: ActorRun,
 	input: IDataObject,
 ): Promise<boolean> {
 	const perDomain = Number(input.maxPeoplePerDomain ?? DEFAULT_PEOPLE_PER_DOMAIN) || Infinity;
 	try {
-		const domains = (await send(buildDomainSummaryRequest(run.keyValueStoreId))) as IDataObject[];
+		const { body } = await ask(
+			connection,
+			buildDomainSummaryRequest(run.keyValueStoreId),
+			mayReadAgain,
+		);
+		const domains = body as IDataObject[];
 		return domains.some(
 			(d) => Number(d.peoplePushed ?? 0) < Math.min(Number(d.peopleFound ?? 0), perDomain),
 		);
@@ -240,19 +287,43 @@ async function peopleHeldBack(
 }
 
 export async function runOperation(
-	send: (request: IHttpRequestOptions) => Promise<unknown>,
+	connection: Connection,
 	start: IHttpRequestOptions,
 ): Promise<{ rows: IDataObject[]; run: ActorRun }> {
-	let run = readRun(await send(start));
-	while (!isFinished(run)) run = readRun(await send(buildPollRequest(run.id)));
+	const started = await ask(connection, start, (e) => errorStatus(e) === 429);
+	if (started.error) {
+		throw connection.fail(
+			started.error,
+			noAnswer(started.error)
+				? `The run may have started all the same: look at ${RUNS_PAGE} before you try again, so you do not pay twice.`
+				: undefined,
+		);
+	}
+	let run = readRun(started.body);
+	const runUrl = run.url;
+	const read = async (
+		request: IHttpRequestOptions,
+		usable: (body: unknown) => boolean,
+	): Promise<unknown> => {
+		const { body, error } = await ask(connection, request, mayReadAgain, usable);
+		if (!error) return body;
+		throw connection.fail(
+			error,
+			`The run was started and may still be working and billing. Do not start it again: its results are at ${runUrl}`,
+		);
+	};
+	while (!isFinished(run)) run = readRun(await read(buildPollRequest(run.id), isRun));
 	const rows: IDataObject[] = [];
 	for (let offset = 0; ; offset += PAGE_SIZE) {
-		const page = (await send(buildItemsRequest(run.datasetId, offset))) as IDataObject[];
+		const page = (await read(
+			buildItemsRequest(run.datasetId, offset),
+			Array.isArray,
+		)) as IDataObject[];
 		rows.push(...page);
 		if (page.length < PAGE_SIZE) break;
 	}
 	if (start.url.includes(`~${TEAM_ACTOR}/`) && STOPPED_AT_CAP.test(run.statusMessage)) {
-		run.peopleHeldBack = await peopleHeldBack(send, run, (start.body ?? {}) as IDataObject);
+		run.peopleHeldBack = await peopleHeldBack(connection, run, (start.body ?? {}) as IDataObject);
 	}
 	return { rows, run };
 }
